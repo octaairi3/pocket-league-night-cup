@@ -43,7 +43,7 @@ export const MATCH_LENGTHS = [
   { label: '4 MIN', halfSeconds: 120 },
 ];
 
-export const PLAYER_R = 11;
+export const PLAYER_R = 12.5;
 export const BALL_R = 7;
 export const BASE_SPEED = 215;      // px per second, outfield cruise
 export const SPRINT_MULT = 1.42;

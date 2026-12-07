@@ -125,6 +125,7 @@ export function stageShot(match, name) {
   }
   if (name === 'end') {
     match.half = 2;
+    match.clock = match.halfSeconds;
     match.score.home = 3; match.score.away = 2;
     match.stats.home.shots = 11; match.stats.away.shots = 8;
     match.stats.home.onTarget = 6; match.stats.away.onTarget = 4;
