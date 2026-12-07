@@ -1,7 +1,7 @@
 // Pocket League: Night Cup — the game loop, screens and human controls.
 import { MATCH_LENGTHS, BASE_SPEED, SPRINT_MULT } from './config.js';
 import { createMatch, stepMatch, ballOwner, playerById, passBall, shootBall, tackle, clamp } from './world.js';
-import { updateAI, bestPassTarget, switchTarget } from './ai.js';
+import { updateAI, bestPassTarget, switchTarget, laneHint } from './ai.js';
 import { drawMatch, drawTitle, drawFullTime } from './render.js';
 import { makeInput } from './input.js';
 import { makeAudio } from './audio.js';
@@ -30,6 +30,8 @@ let match = createMatch({ seed: seedFromQuery(), difficulty: ui.difficulty, half
 if (shotMode) {
   ui.screen = stageShot(match, shotMode);
   if (ui.screen === 'title') ui.screen = 'title';
+  // Staged scenes aim where the move is going, so the aim line tells the same story as the lanes.
+  if (match.hint) { ui.aimX = match.hint.through.x; ui.aimY = match.hint.through.y; }
 }
 
 function startMatch() {
@@ -109,7 +111,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dtReal = Math.min(0.05, (now - last) / 1000);
   last = now;
-  ui.aimX = input.mouse.x; ui.aimY = input.mouse.y;
+  if (!shotMode) { ui.aimX = input.mouse.x; ui.aimY = input.mouse.y; }
   ui.buttons = [];
 
   if (input.consume('m')) ui.muted = audio.toggleMute();
@@ -138,6 +140,8 @@ function frame(now) {
       }
       for (const ev of match.events) audio.play(ev);
       match.events = [];
+      const carrier = ballOwner(match);
+      match.hint = carrier && carrier.id === match.activeId ? laneHint(match, carrier, ui.aimX, ui.aimY) : null;
       audio.setExcitement(match.excitement);
       if (match.phase === 'fulltime') ui.screen = 'fulltime';
     }

@@ -29,61 +29,85 @@ export function stageShot(match, name) {
     return 'title';
   }
   if (name === 'play') {
-    // A second-half attack: the Comets work the ball toward the right-hand goal.
+    // Level late on, the move being shaped: the carrier rides the press while the striker
+    // bends a run in behind, the through-ball lane open, stamina already spent to get here.
     match.half = 2;
-    match.score.home = 2; match.score.away = 1;
-    match.clock = match.halfSeconds * 0.48;
-    match.stats.home.possession = 210; match.stats.away.possession = 150;
-    match.stats.home.shots = 6; match.stats.away.shots = 4;
+    match.score.home = 2; match.score.away = 2;
+    match.clock = match.halfSeconds * 0.94;
+    match.stats.home.possession = 310; match.stats.away.possession = 290;
+    match.stats.home.shots = 9; match.stats.away.shots = 8;
+    match.stats.home.passes = 58; match.stats.away.passes = 51;
     place(match, 'home-0', 0.05, 0.50, 1);
-    place(match, 'home-1', 0.24, 0.24, 1);
-    place(match, 'home-2', 0.22, 0.76, 1);
-    place(match, 'home-3', 0.52, 0.16, 1);
-    place(match, 'home-4', 0.60, 0.44, 1, 0.2);
-    place(match, 'home-5', 0.55, 0.80, 1);
-    place(match, 'home-6', 0.78, 0.55, 1);
-    place(match, 'away-0', 0.95, 0.47, -1);
-    place(match, 'away-1', 0.80, 0.30, -1);
-    place(match, 'away-2', 0.82, 0.70, -1);
-    place(match, 'away-3', 0.66, 0.24, -1);
-    place(match, 'away-4', 0.68, 0.52, -1);
-    place(match, 'away-5', 0.64, 0.82, -1);
-    place(match, 'away-6', 0.44, 0.58, -1);
-    const carrier = playerById(match, 'home-4');
+    place(match, 'home-1', 0.26, 0.22, 1);
+    place(match, 'home-2', 0.24, 0.78, 1);
+    place(match, 'home-3', 0.62, 0.14, 1);
+    const carrier = place(match, 'home-4', 0.665, 0.455, 1, 0.12);
+    place(match, 'home-5', 0.57, 0.80, 1);
+    const striker = place(match, 'home-6', 0.795, 0.375, 1, -0.25);
+    place(match, 'away-0', 0.945, 0.43, -1);
+    place(match, 'away-1', 0.835, 0.33, -1);
+    place(match, 'away-2', 0.85, 0.66, -1);
+    place(match, 'away-3', 0.70, 0.22, -1);
+    const presser = place(match, 'away-4', 0.625, 0.405, 1, 0.3);
+    place(match, 'away-5', 0.66, 0.78, -1);
+    place(match, 'away-6', 0.50, 0.55, -1);
+    carrier.stamina = 0.46;
+    carrier.vx = 190; carrier.vy = 24; carrier.sprinting = true; carrier.runPhase = 2.2;
+    striker.stamina = 0.58;
+    striker.vx = 268; striker.vy = -42; striker.sprinting = true; striker.runPhase = 4.1;
+    presser.stamina = 0.38;
+    presser.vx = 215; presser.vy = 40; presser.sprinting = true; presser.runPhase = 1.3;
     match.ball.owner = carrier.id;
     match.ball.x = carrier.x + 14; match.ball.y = carrier.y + 3;
+    match.ball.trail = [];
     match.activeId = carrier.id;
-    match.excitement = 0.55;
-    settle(match, 0.35);
+    match.hint = {
+      target: striker,
+      through: { x: pitchX(0.885), y: pitchY(0.345) },
+      targetOpen: 64,
+    };
+    match.excitement = 0.85;
     return 'match';
   }
   if (name === 'shot') {
-    // The strike itself: a rising shot beating the dive, crowd on its feet.
+    // The winner being struck: the ball rising past the keeper's fingertips, a late slide
+    // arriving a stride too late, the crowd already up.
     match.half = 2;
     match.score.home = 2; match.score.away = 2;
-    match.clock = match.halfSeconds * 0.86;
-    match.stats.home.possession = 300; match.stats.away.possession = 260;
-    match.stats.home.shots = 9; match.stats.away.shots = 7;
+    match.clock = match.halfSeconds * 0.975;
+    match.stats.home.possession = 330; match.stats.away.possession = 300;
+    match.stats.home.shots = 11; match.stats.away.shots = 8;
     place(match, 'home-0', 0.05, 0.50, 1);
     place(match, 'home-1', 0.30, 0.22, 1);
     place(match, 'home-2', 0.28, 0.78, 1);
-    place(match, 'home-3', 0.62, 0.18, 1);
-    place(match, 'home-4', 0.70, 0.62, 1);
-    place(match, 'home-5', 0.66, 0.86, 1);
-    place(match, 'home-6', 0.845, 0.44, 1, -0.2);
-    place(match, 'away-0', 0.955, 0.40, -1);
-    place(match, 'away-1', 0.86, 0.30, -1);
-    place(match, 'away-2', 0.88, 0.68, -1);
-    place(match, 'away-3', 0.74, 0.30, -1);
-    place(match, 'away-4', 0.76, 0.56, -1);
-    place(match, 'away-5', 0.72, 0.80, -1);
+    place(match, 'home-3', 0.64, 0.16, 1);
+    place(match, 'home-4', 0.72, 0.60, 1);
+    place(match, 'home-5', 0.68, 0.85, 1);
+    const shooter = place(match, 'home-6', 0.845, 0.455, 1, -0.3);
+    shooter.stamina = 0.4;
+    shooter.vx = 120; shooter.vy = -30; shooter.runPhase = 5.2;
+    place(match, 'away-0', 0.952, 0.355, -1);
+    const slider = place(match, 'away-1', 0.865, 0.525, 1, -0.4);
+    slider.slideT = 0.22; slider.vx = 300; slider.vy = -80;
+    place(match, 'away-2', 0.89, 0.68, -1);
+    place(match, 'away-3', 0.75, 0.28, -1);
+    place(match, 'away-4', 0.77, 0.58, -1);
+    place(match, 'away-5', 0.73, 0.80, -1);
     place(match, 'away-6', 0.52, 0.50, -1);
     match.ball.owner = null;
-    match.ball.x = pitchX(0.905); match.ball.y = pitchY(0.415);
-    match.ball.vx = 420; match.ball.vy = -40; match.ball.z = 22; match.ball.vz = 60;
+    match.ball.x = pitchX(0.918); match.ball.y = pitchY(0.405);
+    match.ball.vx = 540; match.ball.vy = -72; match.ball.z = 30; match.ball.vz = 85;
     match.ball.lastTouch = 'home';
+    match.ball.trail = [];
+    for (let i = 11; i >= 1; i--) {
+      match.ball.trail.push({
+        x: match.ball.x - match.ball.vx * i * 0.016,
+        y: match.ball.y - match.ball.vy * i * 0.016,
+        z: Math.max(0, match.ball.z - i * 2.6),
+      });
+    }
     match.activeId = 'home-6';
-    match.excitement = 0.9;
+    match.excitement = 1;
     return 'match';
   }
   if (name === 'goal') {
@@ -97,7 +121,9 @@ export function stageShot(match, name) {
     place(match, 'home-3', 0.64, 0.20, 1);
     place(match, 'home-4', 0.72, 0.64, 1);
     place(match, 'home-5', 0.68, 0.84, 1);
-    place(match, 'home-6', 0.86, 0.52, 1);
+    const scorer = place(match, 'home-6', 0.86, 0.52, 0.3, -1);
+    scorer.stamina = 0.35;
+    scorer.vx = 40; scorer.vy = -150; scorer.sprinting = true; scorer.runPhase = 0.7;
     place(match, 'away-0', 0.96, 0.44, -1);
     place(match, 'away-1', 0.87, 0.32, -1);
     place(match, 'away-2', 0.89, 0.68, -1);

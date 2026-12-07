@@ -59,6 +59,35 @@ function drawStadium(ctx, match) {
       ctx.beginPath(); ctx.arc(d.x, d.y + bob, d.r, 0, 6.29); ctx.fill();
     }
   }
+  // Hanging banners and flags: each end of the ground belongs to one set of fans.
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [bx, label, bg, fg] of [[150, '★ COMETS ★', '#7d1220', '#ffd9d9'], [1130, '★ WAVES ★', '#0d3f7d', '#d9ecff']]) {
+    ctx.fillStyle = bg;
+    roundRect(ctx, bx - 78, 58, 156, 30, 5); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+    roundRect(ctx, bx - 78, 58, 156, 30, 5); ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 15px "Segoe UI", sans-serif';
+    ctx.fillText(label, bx, 74);
+  }
+  const flagWave = 2 + match.excitement * 5;
+  for (let i = 0; i < 16; i++) {
+    const fx = 90 + i * 72;
+    const lift = Math.sin(match.time * (2.5 + match.excitement * 4) + i * 1.7) * flagWave;
+    ctx.fillStyle = i % 2 === 0 ? HOME.kit : AWAY.kit;
+    ctx.beginPath();
+    ctx.moveTo(fx, 96 + lift);
+    ctx.lineTo(fx + 16, 100 + lift * 0.6);
+    ctx.lineTo(fx, 105 + lift);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = i % 2 === 0 ? AWAY.kit : HOME.kit;
+    ctx.beginPath();
+    ctx.moveTo(fx, 704 - lift);
+    ctx.lineTo(fx + 16, 708 - lift * 0.6);
+    ctx.lineTo(fx, 713 - lift);
+    ctx.closePath(); ctx.fill();
+  }
+
   // Ad boards between the stands and the pitch.
   ctx.fillStyle = '#0e2a5c';
   ctx.fillRect(PITCH.x - 26, PITCH.y - 18, PITCH.w + 52, 12);
@@ -155,10 +184,49 @@ function drawPlayer(ctx, match, p) {
     ctx.strokeStyle = '#ffe066';
     ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(p.x, p.y, PLAYER_R + 6 + Math.sin(match.time * 6) * 1.2, 0, 6.29); ctx.stroke();
-    // Stamina arc.
-    ctx.strokeStyle = p.stamina > 0.3 ? '#7CFC98' : '#ff6b6b';
-    ctx.lineWidth = 3;
+    // Stamina arc on a dark backing ring, so the cost of sprinting reads at a glance.
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, PLAYER_R + 11, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = p.stamina > 0.55 ? '#7CFC98' : p.stamina > 0.3 ? '#ffd166' : '#ff6b6b';
+    ctx.lineWidth = 3.5;
     ctx.beginPath(); ctx.arc(p.x, p.y, PLAYER_R + 11, -Math.PI / 2, -Math.PI / 2 + p.stamina * Math.PI * 2); ctx.stroke();
+  }
+
+  // Turf flecks kicked up by a sprinting stride.
+  if (sp > 235) {
+    ctx.fillStyle = 'rgba(190,240,170,0.75)';
+    for (let i = 0; i < 3; i++) {
+      const back = 10 + i * 7 + Math.sin(p.runPhase * 2 + i * 2.1) * 3;
+      ctx.beginPath();
+      ctx.arc(p.x - p.dirX * back, p.y - p.dirY * back + 5 + i * 1.5, 1.8 - i * 0.4, 0, 6.29);
+      ctx.fill();
+    }
+  }
+
+  // A keeper at full stretch: when a fast loose ball is close, the body leans and a gloved arm reaches for it.
+  const ball = match.ball;
+  const ballSpeed = Math.hypot(ball.vx, ball.vy);
+  const diving = p.role === 'GK' && !ball.owner && ballSpeed > 380 && Math.hypot(ball.x - p.x, ball.y - p.y) < 150 && ball.z < 40;
+  if (diving) {
+    const dx = ball.x - p.x, dy = ball.y - p.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(40, d * 0.7);
+    // The body stretches toward the ball behind the arm.
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = kit;
+    ctx.beginPath(); ctx.ellipse(reach * 0.32, 0, PLAYER_R + reach * 0.3, PLAYER_R * 0.72, 0, 0, 6.29); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = kitDark;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + (dx / d) * reach, p.y + (dy / d) * reach);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(p.x + (dx / d) * (reach + 4), p.y + (dy / d) * (reach + 4), 5, 0, 6.29); ctx.fill();
   }
 
   // Legs in stride.
@@ -209,6 +277,18 @@ function drawPlayer(ctx, match, p) {
 
 function drawBall(ctx, match) {
   const b = match.ball;
+  // Motion trail: fading echoes along the flight, lifted with the ball, so pace and rise read in a still.
+  if (b.trail && b.trail.length > 1) {
+    for (let i = 0; i < b.trail.length; i++) {
+      const t = b.trail[i];
+      const f = (i + 1) / b.trail.length;
+      const tl = clamp(t.z / 60, 0, 1);
+      ctx.fillStyle = `rgba(255,255,255,${0.05 + f * 0.16})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y - t.z * 0.35, BALL_R * (0.45 + f * 0.5) * (1 + tl * 0.4), 0, 6.29);
+      ctx.fill();
+    }
+  }
   const lift = clamp(b.z / 60, 0, 1);
   ctx.fillStyle = `rgba(0,0,0,${0.32 - lift * 0.14})`;
   ctx.beginPath(); ctx.ellipse(b.x + lift * 8, b.y + 5 + lift * 4, BALL_R + 1, 3.2, 0, 0, 6.29); ctx.fill();
@@ -295,6 +375,31 @@ function drawBanner(ctx, match) {
 function drawChargeAndAim(ctx, match, ui) {
   const owner = ballOwner(match);
   if (!owner || owner.id !== match.activeId || match.phase !== 'play') return;
+  // The lanes the carrier is shaping: the pass on, and the space a through ball finds.
+  const hint = match.hint;
+  if (hint && hint.target) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(124,252,152,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(owner.x, owner.y);
+    ctx.lineTo(hint.target.x, hint.target.y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,209,102,0.75)';
+    ctx.setLineDash([5, 6]);
+    ctx.beginPath();
+    ctx.moveTo(hint.target.x, hint.target.y);
+    ctx.lineTo(hint.through.x, hint.through.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const pulse = 8 + Math.sin(match.time * 5) * 1.6;
+    ctx.strokeStyle = 'rgba(255,209,102,0.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(hint.through.x, hint.through.y, pulse, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,209,102,0.95)';
+    ctx.beginPath(); ctx.arc(hint.through.x, hint.through.y, 2.2, 0, 6.29); ctx.fill();
+    ctx.restore();
+  }
   // Aim line toward the mouse.
   ctx.save();
   ctx.strokeStyle = 'rgba(255,224,102,0.55)';
@@ -441,7 +546,14 @@ export function drawFullTime(ctx, match, ui) {
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const homeWon = match.score.home > match.score.away;
-  ctx.fillStyle = '#ffd166';
+  // The cup itself, drawn in gold above the scoreline.
+  ctx.strokeStyle = '#ffd166'; ctx.fillStyle = '#ffd166'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(640, 108, 24, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(616, 92); ctx.lineTo(664, 92); ctx.lineTo(658, 118); ctx.lineTo(622, 118); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(612, 100, 9, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+  ctx.beginPath(); ctx.arc(668, 100, 9, Math.PI * 1.5, Math.PI * 0.5); ctx.stroke();
+  ctx.fillRect(636, 118, 8, 12);
+  ctx.fillRect(622, 130, 36, 5);
   ctx.font = 'bold 30px "Segoe UI", sans-serif';
   ctx.fillText(homeWon ? 'YOU LIFT THE NIGHT CUP!' : 'THE WAVES TAKE THE CUP', 640, 170);
   ctx.fillStyle = '#fff';

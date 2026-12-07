@@ -43,7 +43,7 @@ export function createMatch(opts = {}) {
   const match = {
     rng, difficulty, halfSeconds,
     players,
-    ball: { x: pitchX(0.5), y: pitchY(0.5), vx: 0, vy: 0, z: 0, vz: 0, owner: null, lastTouch: null, spin: 0 },
+    ball: { x: pitchX(0.5), y: pitchY(0.5), vx: 0, vy: 0, z: 0, vz: 0, owner: null, lastTouch: null, spin: 0, trail: [] },
     phase: 'kickoff', phaseT: 1.2,
     half: 1, clock: 0, goldenGoal: false,
     score: { home: 0, away: 0 },
@@ -112,6 +112,7 @@ export function kickBall(match, from, tx, ty, speed, lift = 0) {
   const d = Math.hypot(dx, dy) || 1;
   b.vx = (dx / d) * speed; b.vy = (dy / d) * speed;
   b.vz = lift; b.z = Math.max(b.z, lift > 0 ? 2 : 0);
+  b.trail = [{ x: b.x, y: b.y, z: b.z }];
   b.owner = null; b.lastTouch = from.team;
   from.kickCd = 0.25;
   match.events.push({ type: 'kick', power: speed / SHOT_SPEED_MAX });
@@ -149,6 +150,7 @@ export function shootBall(match, from, tx, ty, power) {
 function giveBall(match, p) {
   match.ball.owner = p.id;
   match.ball.vx = 0; match.ball.vy = 0; match.ball.z = 0; match.ball.vz = 0;
+  match.ball.trail = [];
   match.ball.lastTouch = p.team;
   if (p.team === 'home') match.activeId = p.id;
 }
@@ -308,6 +310,13 @@ function updateBall(match, dt) {
   }
   b.x += b.vx * dt; b.y += b.vy * dt;
   b.spin += Math.hypot(b.vx, b.vy) * dt * 0.04;
+  // A short motion trail so a struck ball reads at speed (and rising, by its z).
+  if (Math.hypot(b.vx, b.vy) > 160) {
+    b.trail.push({ x: b.x, y: b.y, z: b.z });
+    if (b.trail.length > 16) b.trail.shift();
+  } else if (b.trail.length > 0) {
+    b.trail.shift();
+  }
 
   // Goal posts bounce the ball back into play.
   const cy = goalCenterY();

@@ -80,7 +80,7 @@ function carrierAI(match, p, dt) {
     ty += (p.y - pressure.y) * 1.4;
   }
   ty = clamp(ty, PITCH.y + 40, PITCH.y + PITCH.h - 40);
-  const sprint = pressureD > 60 && dGoal > 220;
+  const sprint = pressureD > 60 && dGoal > 220 && p.stamina > 0.35;
   steer(p, tx, ty, 1, sprint);
 
   if (p.thinkT > 0) return;
@@ -91,7 +91,8 @@ function carrierAI(match, p, dt) {
     aiShoot(match, p);
     return;
   }
-  const pressured = pressureD < 55;
+  // A tired carrier plays it earlier: stamina is spent shaping the move, not saved for one hero run.
+  const pressured = pressureD < (p.stamina < 0.3 ? 78 : 55);
   const wide = Math.abs(p.y - goalCenterY()) > 210;
   if (wide && dGoal < 330) {
     // Cross toward the striker arriving in the box.
@@ -185,7 +186,9 @@ export function updateAI(match, dt, humanId) {
       }
       if (defending && pressers.has(p.id)) {
         const target = owner ?? b;
-        steer(p, target.x, target.y, 1.0, dist(p, target) > 80);
+        // Pressing is stamina-gated: a spent presser jockeys instead of sprinting past the ball.
+        const canSprint = p.stamina > 0.25;
+        steer(p, target.x, target.y, canSprint ? 1.0 : 0.85, canSprint && dist(p, target) > 80);
         if (owner && dist(p, owner) < 26) {
           const slide = dist(p, owner) > 20 && match.rng.chance(team === 'away' ? 0.35 : 0.2);
           tackle(match, p, slide);
@@ -193,16 +196,31 @@ export function updateAI(match, dt, humanId) {
         continue;
       }
       if (defending) {
-        // Cover: hold the lane between the ball and our goal.
+        // Cover cuts the passing lane: shadow the most dangerous open opponent's lane
+        // from the ball, blended with the goal-side anchor so the shape never tears.
         const g = { x: attackDir(match, team) === 1 ? PITCH.x : PITCH.x + PITCH.w, y: goalCenterY() };
         const a = anchorPoint(match, p);
-        const coverX = a.x * 0.55 + (b.x + (g.x - b.x) * 0.35) * 0.45;
-        const coverY = a.y * 0.6 + b.y * 0.4;
+        const threats = opponents(match, p).filter((o) => o.role !== 'GK' && (!owner || o.id !== owner.id));
+        let laneX = b.x + (g.x - b.x) * 0.35, laneY = b.y;
+        if (owner && threats.length > 0) {
+          let best = null, bestScore = -Infinity;
+          for (const o of threats) {
+            const forward = attackDir(match, o.team) === 1 ? o.x - b.x : b.x - o.x;
+            const score = openness(match, o) * 1.4 + forward * 0.8 - dist(b, o) * 0.1;
+            if (score > bestScore) { bestScore = score; best = o; }
+          }
+          if (best) {
+            laneX = b.x + (best.x - b.x) * 0.55;
+            laneY = b.y + (best.y - b.y) * 0.55;
+          }
+        }
+        const coverX = a.x * 0.45 + laneX * 0.55;
+        const coverY = a.y * 0.45 + laneY * 0.55;
         steer(p, coverX, coverY, 0.9);
         continue;
       }
       const run = supportRun(match, p);
-      steer(p, run.x, run.y, 0.92, p.role === 'FW');
+      steer(p, run.x, run.y, 0.92, p.role === 'FW' && p.stamina > 0.3);
     }
   }
 }
@@ -219,6 +237,19 @@ export function bestPassTarget(match, from, aimX, aimY) {
     if (score > bestScore) { bestScore = score; best = m; }
   }
   return best;
+}
+
+// The move the carrier is shaping: the best pass on, and the space a through ball would find.
+// The renderer draws both, so shaping a move is something the player can see, not just do.
+export function laneHint(match, from, aimX, aimY) {
+  const target = bestPassTarget(match, from, aimX, aimY);
+  if (!target) return null;
+  const dir = attackDir(match, from.team);
+  const through = {
+    x: clamp(target.x + dir * 95, PITCH.x + 24, PITCH.x + PITCH.w - 24),
+    y: clamp(target.y + (target.y - from.y) * 0.35, PITCH.y + 24, PITCH.y + PITCH.h - 24),
+  };
+  return { target, through, targetOpen: openness(match, target) };
 }
 
 export function switchTarget(match) {
