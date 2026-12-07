@@ -43,8 +43,19 @@ export const MATCH_LENGTHS = [
   { label: '4 MIN', halfSeconds: 120 },
 ];
 
-export const PLAYER_R = 12.5;
-export const BALL_R = 7;
+export const PLAYER_R = 15;
+export const BALL_R = 8.5;
+
+// Shirt names, so the carrier and the scorer read as people, not dots.
+export const HOME_NAMES = ['VANE', 'MARLOWE', 'OSORIO', 'KETTLE', 'BRANDT', 'ILIC', 'SORIN'];
+export const AWAY_NAMES = ['HALDANE', 'PIKE', 'MERIDIAN', 'COBALT', 'FERRIS', 'LUMEN', 'TIDEWELL'];
+
+// The cup run: three wins lift the trophy, and each round the Waves press harder.
+export const CUP_RUN = [
+  { label: 'QUARTER-FINAL', difficulty: 'pro' },
+  { label: 'SEMI-FINAL', difficulty: 'pro' },
+  { label: 'THE FINAL', difficulty: 'legend' },
+];
 export const BASE_SPEED = 215;      // px per second, outfield cruise
 export const SPRINT_MULT = 1.42;
 export const DRIBBLE_MULT = 0.88;

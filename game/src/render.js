@@ -1,6 +1,10 @@
 // Rendering: the floodlit stadium, the pitch, both teams, and the scoreboard.
 import { VIEW_W, VIEW_H, PITCH, GOAL, BOX, SIXYARD, HOME, AWAY, PLAYER_R, BALL_R } from './config.js';
 import { clamp, pitchX, pitchY, goalCenterY, displayClock, possessionPct, ballOwner, playerById } from './world.js';
+import {
+  drawTeamCrest, drawMomentumBar, drawCommentaryTicker, drawPenaltyTargets,
+  drawCupBracket, drawStatsStrip, drawPlayerNameTag, drawCelebrationArms,
+} from './render-hud.js';
 
 const CROWD_COLORS = ['#ffd166', '#ef476f', '#4cc9f0', '#f8f9fa', '#06d6a0', '#f78c6b', '#b8b8ff'];
 
@@ -54,9 +58,13 @@ function drawStadium(ctx, match) {
     ctx.fillStyle = '#1e3060';
     ctx.fillRect(52, y0, 1176, 5);
     for (const d of dots) {
+      // Each fan is a head over shoulders, bouncing harder as the match heats up.
       const bob = Math.sin(match.time * (3 + match.excitement * 6) + d.ph) * bounce;
       ctx.fillStyle = d.c;
       ctx.beginPath(); ctx.arc(d.x, d.y + bob, d.r, 0, 6.29); ctx.fill();
+      ctx.fillRect(d.x - d.r, d.y + bob + d.r * 0.7, d.r * 2, d.r * 1.5);
+      ctx.fillStyle = 'rgba(255,220,190,0.9)';
+      ctx.beginPath(); ctx.arc(d.x, d.y + bob - d.r * 0.4, d.r * 0.55, 0, 6.29); ctx.fill();
     }
   }
   // Hanging banners and flags: each end of the ground belongs to one set of fans.
@@ -108,6 +116,29 @@ function drawPitch(ctx) {
   for (let i = 0; i < stripes; i++) {
     ctx.fillStyle = i % 2 === 0 ? '#2f9e44' : '#2a8f3d';
     ctx.fillRect(x + (w / stripes) * i, y, w / stripes + 1, h);
+  }
+  // Grass grain and worn patches where the game is fought hardest.
+  let gs = 4242;
+  const grnd = () => { gs = (gs * 1664525 + 1013904223) >>> 0; return gs / 4294967296; };
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = grnd() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,60,0,0.07)';
+    ctx.fillRect(x + grnd() * w, y + grnd() * h, 2.4, 1.2);
+  }
+  for (const [wx, wy] of [[x + w / 2, y + h / 2], [x + 100, y + h / 2], [x + w - 100, y + h / 2]]) {
+    const worn = ctx.createRadialGradient(wx, wy, 4, wx, wy, 64);
+    worn.addColorStop(0, 'rgba(214,196,130,0.16)');
+    worn.addColorStop(1, 'rgba(214,196,130,0)');
+    ctx.fillStyle = worn;
+    ctx.fillRect(wx - 64, wy - 64, 128, 128);
+  }
+  // Corner flags, one at each quadrant.
+  for (const [fx, fy] of [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) {
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 13); ctx.stroke();
+    ctx.fillStyle = '#ef476f';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - 13); ctx.lineTo(fx + 9, fy - 10); ctx.lineTo(fx, fy - 7);
+    ctx.closePath(); ctx.fill();
   }
   // Floodlit sheen.
   const sheen = ctx.createRadialGradient(x + w / 2, y + h / 2, 60, x + w / 2, y + h / 2, w * 0.62);
@@ -243,30 +274,64 @@ function drawPlayer(ctx, match, p) {
     ctx.stroke();
   }
 
-  // Body: kit disc with a darker chest stripe and trim ring.
+  // A little footballer, not a dot: torso in the kit, arms pumping, head up, number on his back.
   const bodyY = p.y - bob;
-  ctx.fillStyle = kit;
-  ctx.beginPath(); ctx.arc(p.x, bodyY, PLAYER_R, 0, 6.29); ctx.fill();
-  ctx.fillStyle = kitDark;
-  ctx.beginPath(); ctx.arc(p.x, bodyY, PLAYER_R, Math.atan2(p.dirY, p.dirX) - 0.9, Math.atan2(p.dirY, p.dirX) + 0.9); ctx.fill();
-  ctx.strokeStyle = team.trim;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(p.x, bodyY, PLAYER_R - 1.5, 0, 6.29); ctx.stroke();
-  // Shorts wedge at the back.
+  const ang = Math.atan2(p.dirY, p.dirX);
+  const celebrating = match.phase === 'goal' && p.id === match.lastScorerId;
+  ctx.save();
+  ctx.translate(p.x, bodyY);
+  ctx.rotate(ang);
+  // Shorts and sock stripes trailing behind the stride.
   ctx.fillStyle = team.shorts;
-  ctx.beginPath();
-  ctx.arc(p.x, bodyY, PLAYER_R - 3, Math.atan2(-p.dirY, -p.dirX) - 0.7, Math.atan2(-p.dirY, -p.dirX) + 0.7);
-  ctx.fill();
-  // Head.
-  ctx.fillStyle = p.skin;
-  ctx.beginPath(); ctx.arc(p.x + p.dirX * 2, bodyY + p.dirY * 2, 4.6, 0, 6.29); ctx.fill();
-  ctx.fillStyle = p.hair;
-  ctx.beginPath(); ctx.arc(p.x + p.dirX * 1, bodyY + p.dirY * 1 - 1.2, 3.6, Math.PI, 6.29); ctx.fill();
-  // Shirt number.
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
-  ctx.font = 'bold 8px "Segoe UI", sans-serif';
+  ctx.beginPath(); ctx.ellipse(-PLAYER_R * 0.55, 0, PLAYER_R * 0.62, PLAYER_R * 0.78, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = team.socks;
+  ctx.fillRect(-PLAYER_R - 3, -6, 5, 3.4);
+  ctx.fillRect(-PLAYER_R - 3, 2.6, 5, 3.4);
+  // Torso: shoulders broad to the run, kit pattern across the chest.
+  ctx.fillStyle = kit;
+  ctx.beginPath(); ctx.ellipse(0, 0, PLAYER_R * 0.92, PLAYER_R * 1.02, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = kitDark;
+  ctx.beginPath(); ctx.ellipse(PLAYER_R * 0.34, 0, PLAYER_R * 0.5, PLAYER_R * 0.94, 0, -1.1, 1.1); ctx.fill();
+  if (p.role !== 'GK' && p.team === 'home') {
+    // The Comets' gold sash.
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(-6, -PLAYER_R * 0.85); ctx.lineTo(7, PLAYER_R * 0.85); ctx.stroke();
+  } else if (p.role !== 'GK') {
+    // The Waves' white crest band.
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(2, -PLAYER_R * 0.9);
+    ctx.quadraticCurveTo(9, 0, 2, PLAYER_R * 0.9);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = team.trim;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.ellipse(0, 0, PLAYER_R * 0.92, PLAYER_R * 1.02, 0, 0, 6.29); ctx.stroke();
+  // Arms swing against the stride — or fly up in celebration.
+  if (!celebrating) {
+    const swing = sp > 20 ? Math.sin(p.runPhase) * 5 : 0;
+    ctx.strokeStyle = kitDark; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, -PLAYER_R * 0.8); ctx.lineTo(-3 + swing * 0.4, -PLAYER_R - 3);
+    ctx.moveTo(2, PLAYER_R * 0.8); ctx.lineTo(-3 - swing * 0.4, PLAYER_R + 3);
+    ctx.stroke();
+    ctx.fillStyle = p.skin;
+    ctx.beginPath(); ctx.arc(-3 + swing * 0.4, -PLAYER_R - 4, 2.4, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(-3 - swing * 0.4, PLAYER_R + 4, 2.4, 0, 6.29); ctx.fill();
+  }
+  // Shirt number on the back.
+  ctx.fillStyle = 'rgba(255,255,255,0.97)';
+  ctx.font = 'bold 10.5px "Segoe UI", sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(p.index + 1), p.x - p.dirX * 4, bodyY - p.dirY * 4 + 4);
+  ctx.fillText(String(p.index + 1), -4, 0);
+  ctx.restore();
+  if (celebrating) drawCelebrationArms(ctx, { ...p, y: bodyY }, kit);
+  // Head, hair swept by the run.
+  ctx.fillStyle = p.skin;
+  ctx.beginPath(); ctx.arc(p.x + p.dirX * 3, bodyY + p.dirY * 3, 5.6, 0, 6.29); ctx.fill();
+  ctx.fillStyle = p.hair;
+  ctx.beginPath(); ctx.arc(p.x + p.dirX * 1.6, bodyY + p.dirY * 1.6 - 1.4, 4.4, Math.PI * 0.9, Math.PI * 2.05); ctx.fill();
+  if (isActive) drawPlayerNameTag(ctx, match, p);
 
   if (p.slideT > 0) {
     ctx.strokeStyle = 'rgba(255,255,255,0.5)';
@@ -296,8 +361,8 @@ function drawBall(ctx, match) {
   const by = b.y - b.z * 0.35;
   ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.arc(b.x, by, r, 0, 6.29); ctx.fill();
-  ctx.strokeStyle = '#c9ced6';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#3a3f4a';
+  ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(b.x, by, r, 0, 6.29); ctx.stroke();
   ctx.fillStyle = '#22242c';
   for (let i = 0; i < 5; i++) {
@@ -307,6 +372,9 @@ function drawBall(ctx, match) {
     ctx.fill();
   }
   ctx.beginPath(); ctx.arc(b.x, by, r * 0.26, 0, 6.29); ctx.fill();
+  // Floodlight glint, so the ball pops off the grass at speed.
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ctx.arc(b.x - r * 0.34, by - r * 0.38, r * 0.18, 0, 6.29); ctx.fill();
 }
 
 function drawScoreboard(ctx, match) {
@@ -317,10 +385,8 @@ function drawScoreboard(ctx, match) {
   roundRect(ctx, x, y, w, h, 10); ctx.stroke();
 
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = HOME.kit;
-  ctx.fillRect(x + 14, y + 10, 22, 22);
-  ctx.fillStyle = AWAY.kit;
-  ctx.fillRect(x + w - 36, y + 10, 22, 22);
+  drawTeamCrest(ctx, 'home', x + 14, y + 9, 22);
+  drawTeamCrest(ctx, 'away', x + w - 36, y + 9, 22);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 15px "Segoe UI", sans-serif';
   ctx.textAlign = 'left';
@@ -350,6 +416,8 @@ function drawScoreboard(ctx, match) {
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 9px "Segoe UI", sans-serif';
   ctx.fillText(`${pct}%  POSSESSION  ${100 - pct}%`, x + 310, y + h + 10);
+  drawStatsStrip(ctx, match);
+  drawMomentumBar(ctx, match);
 }
 
 function drawBanner(ctx, match) {
@@ -414,7 +482,7 @@ function drawChargeAndAim(ctx, match, ui) {
   ctx.beginPath(); ctx.arc(ui.aimX, ui.aimY, 7, 0, 6.29); ctx.stroke();
   ctx.restore();
   if (match.charging) {
-    const w = 90, x = owner.x - w / 2, y = owner.y - 34;
+    const w = 90, x = owner.x - w / 2, y = owner.y - 54;
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     roundRect(ctx, x, y, w, 9, 4); ctx.fill();
     const grad = ctx.createLinearGradient(x, y, x + w, y);
@@ -462,8 +530,10 @@ export function drawMatch(ctx, match, ui) {
   for (const p of sorted) drawPlayer(ctx, match, p);
   drawBall(ctx, match);
   drawConfetti(ctx, match);
+  drawPenaltyTargets(ctx, match, ui.aimX, ui.aimY);
   drawScoreboard(ctx, match);
   drawBanner(ctx, match);
+  drawCommentaryTicker(ctx, match);
   drawHelp(ctx, match, ui);
   if (ui.paused) {
     ctx.fillStyle = 'rgba(5,8,20,0.72)';
@@ -537,7 +607,8 @@ export function drawTitle(ctx, match, ui) {
   ctx.fillText('Two halves, real restarts, and a golden goal if it is level. Your stamina is the green ring around your player.', 640, 606);
   ctx.font = '13px "Segoe UI", sans-serif';
   ctx.fillStyle = '#8fb4e8';
-  ctx.fillText('An original game: every team, kit, sound and line of code made for this cup.', 640, 640);
+  ctx.fillText('Win three rounds to lift the cup — quarter-final, semi-final, final. Lose and the run ends.', 640, 636);
+  drawCupBracket(ctx, ui, 640, 652);
 }
 
 export function drawFullTime(ctx, match, ui) {
@@ -548,20 +619,21 @@ export function drawFullTime(ctx, match, ui) {
   const homeWon = match.score.home > match.score.away;
   // The cup itself, drawn in gold above the scoreline.
   ctx.strokeStyle = '#ffd166'; ctx.fillStyle = '#ffd166'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(640, 108, 24, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(616, 92); ctx.lineTo(664, 92); ctx.lineTo(658, 118); ctx.lineTo(622, 118); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.arc(612, 100, 9, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
-  ctx.beginPath(); ctx.arc(668, 100, 9, Math.PI * 1.5, Math.PI * 0.5); ctx.stroke();
-  ctx.fillRect(636, 118, 8, 12);
-  ctx.fillRect(622, 130, 36, 5);
+  ctx.beginPath(); ctx.arc(640, 124, 24, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(616, 108); ctx.lineTo(664, 108); ctx.lineTo(658, 134); ctx.lineTo(622, 134); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(612, 116, 9, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+  ctx.beginPath(); ctx.arc(668, 116, 9, Math.PI * 1.5, Math.PI * 0.5); ctx.stroke();
+  ctx.fillRect(636, 134, 8, 12);
+  ctx.fillRect(622, 146, 36, 5);
   ctx.font = 'bold 30px "Segoe UI", sans-serif';
-  ctx.fillText(homeWon ? 'YOU LIFT THE NIGHT CUP!' : 'THE WAVES TAKE THE CUP', 640, 170);
+  const champion = homeWon && (ui.cupRound ?? 0) >= 2;
+  ctx.fillText(champion ? 'CHAMPIONS OF THE NIGHT CUP!' : homeWon ? 'THROUGH TO THE NEXT ROUND!' : 'THE WAVES TAKE THE CUP', 640, 186);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 84px "Segoe UI", sans-serif';
-  ctx.fillText(`${match.score.home} – ${match.score.away}`, 640, 250);
+  ctx.fillText(`${match.score.home} – ${match.score.away}`, 640, 266);
   ctx.font = 'bold 22px "Segoe UI", sans-serif';
   ctx.fillStyle = '#cfe3ff';
-  ctx.fillText(`${HOME.name}  ·  ${AWAY.name}`, 640, 308);
+  ctx.fillText(`${HOME.name}  ·  ${AWAY.name}`, 640, 324);
 
   const rows = [
     ['Shots', match.stats.home.shots, match.stats.away.shots],
@@ -571,17 +643,19 @@ export function drawFullTime(ctx, match, ui) {
   ];
   ctx.font = 'bold 19px "Segoe UI", sans-serif';
   rows.forEach(([label, h, a], i) => {
-    const y = 380 + i * 44;
+    const y = 392 + i * 42;
     ctx.textAlign = 'right'; ctx.fillStyle = '#ffb3b3'; ctx.fillText(String(h), 560, y);
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(label, 640, y);
     ctx.textAlign = 'left'; ctx.fillStyle = '#a9d3ff'; ctx.fillText(String(a), 720, y);
   });
 
+  drawCupBracket(ctx, ui, 640, 540);
+
   ctx.fillStyle = '#e23b3b';
-  roundRect(ctx, 500, 590, 280, 54, 12); ctx.fill();
+  roundRect(ctx, 500, 626, 280, 54, 12); ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 22px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('PLAY AGAIN', 640, 617);
-  ui.buttons.push({ id: 'start', x: 500, y: 590, w: 280, h: 54 });
+  ctx.fillText(champion || !homeWon ? 'PLAY AGAIN' : 'NEXT ROUND', 640, 653);
+  ui.buttons.push({ id: 'start', x: 500, y: 626, w: 280, h: 54 });
 }

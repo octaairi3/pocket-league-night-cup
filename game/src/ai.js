@@ -4,6 +4,7 @@ import {
   clamp, dist, pitchX, pitchY, goalCenterY, attackDir, anchorPoint,
   ballOwner, teammates, opponents, passBall, shootBall, tackle, playerById,
 } from './world.js';
+import { formationShape, pressTrigger, overlapRun, laneOpenness, counterAttackThreat } from './tactics.js';
 
 function steer(p, tx, ty, speedScale, sprint = false) {
   const dx = tx - p.x, dy = ty - p.y;
@@ -59,7 +60,8 @@ function aiPassChoice(match, p) {
       const gap = Math.hypot(o.x - lx, o.y - ly);
       return acc + (gap < 26 ? 1 : 0);
     }, 0);
-    const score = forward * 0.9 + open * 1.6 - laneRisk * 130 - dist(p, m) * 0.12 - dist(m, g) * 0.05;
+    const score = forward * 0.9 + open * 1.6 - laneRisk * 130 - dist(p, m) * 0.12 - dist(m, g) * 0.05
+      + laneOpenness(match, p, m) * 95;
     if (score > bestScore) { bestScore = score; best = m; }
   }
   return best;
@@ -90,6 +92,11 @@ function carrierAI(match, p, dt) {
   if ((dGoal < shootRange && Math.abs(p.y - g.y) < 215) || dGoal < 185) {
     aiShoot(match, p);
     return;
+  }
+  // The break is on: release the striker early, before the defence can reset.
+  if (counterAttackThreat(match, p.team) || (pressureD > 120 && dGoal > 380 && match.rng.chance(0.3))) {
+    const fw = teammates(match, p).find((m) => m.role === 'FW');
+    if (fw && laneOpenness(match, p, fw) > 0.45) { passBall(match, p, fw, true); return; }
   }
   // A tired carrier plays it earlier: stamina is spent shaping the move, not saved for one hero run.
   const pressured = pressureD < (p.stamina < 0.3 ? 78 : 55);
@@ -154,12 +161,16 @@ function supportRun(match, p) {
     };
   }
   if (p.role === 'MF') {
+    // The midfielder on the carrier's side overlaps; the far one tucks in for the switch.
+    const carrierSide = owner.y < goalCenterY() ? -1 : 1;
+    const mySide = p.anchorFy < 0.5 ? -1 : 1;
+    if (mySide === carrierSide && p.stamina > 0.3) return overlapRun(match, p, owner);
     return {
       x: clamp(a.x + dir * 40, PITCH.x + 24, PITCH.x + PITCH.w - 24),
       y: clamp(owner.y + (p.anchorFy < 0.5 ? -120 : 120), PITCH.y + 36, PITCH.y + PITCH.h - 36),
     };
   }
-  return a;
+  return formationShape(match, p, 'attack');
 }
 
 export function updateAI(match, dt, humanId) {
@@ -171,7 +182,9 @@ export function updateAI(match, dt, humanId) {
     const squad = match.players.filter((p) => p.team === team);
     const outfield = squad.filter((p) => p.role !== 'GK');
     const defending = !owner || owner.team !== team;
-    const pressCount = team === 'away' ? (match.difficulty.press > 0.9 ? 2 : 1) : 1;
+    // Pressing hunts in pairs on the trigger — a wide trap, a loose ball, a tired carrier.
+    const trigger = pressTrigger(match, team);
+    const pressCount = team === 'away' && match.difficulty.press <= 0.6 ? 1 : trigger;
     const sorted = [...outfield].sort((a, c) => dist(a, b) - dist(c, b));
     const pressers = new Set(sorted.slice(0, pressCount).map((p) => p.id));
     const chaser = !owner ? sorted[0] : null;
@@ -199,7 +212,7 @@ export function updateAI(match, dt, humanId) {
         // Cover cuts the passing lane: shadow the most dangerous open opponent's lane
         // from the ball, blended with the goal-side anchor so the shape never tears.
         const g = { x: attackDir(match, team) === 1 ? PITCH.x : PITCH.x + PITCH.w, y: goalCenterY() };
-        const a = anchorPoint(match, p);
+        const a = formationShape(match, p, 'defend');
         const threats = opponents(match, p).filter((o) => o.role !== 'GK' && (!owner || o.id !== owner.id));
         let laneX = b.x + (g.x - b.x) * 0.35, laneY = b.y;
         if (owner && threats.length > 0) {

@@ -1,7 +1,8 @@
 // Pocket League: Night Cup — the game loop, screens and human controls.
-import { MATCH_LENGTHS, BASE_SPEED, SPRINT_MULT } from './config.js';
-import { createMatch, stepMatch, ballOwner, playerById, passBall, shootBall, tackle, clamp } from './world.js';
+import { MATCH_LENGTHS, BASE_SPEED, SPRINT_MULT, CUP_RUN } from './config.js';
+import { createMatch, stepMatch, ballOwner, playerById, passBall, shootBall, tackle, clamp, takePenaltyKick } from './world.js';
 import { updateAI, bestPassTarget, switchTarget, laneHint } from './ai.js';
+import { updateCommentary } from './commentary.js';
 import { drawMatch, drawTitle, drawFullTime } from './render.js';
 import { makeInput } from './input.js';
 import { makeAudio } from './audio.js';
@@ -24,25 +25,68 @@ const ui = {
   paused: false,
   muted: false,
   aimX: 900, aimY: 424,
+  cupRound: 0,
+  cupResults: [],
+  recordedMatch: null,
 };
 
 let match = createMatch({ seed: seedFromQuery(), difficulty: ui.difficulty, halfSeconds: MATCH_LENGTHS[ui.lengthIndex].halfSeconds });
 if (shotMode) {
   ui.screen = stageShot(match, shotMode);
   if (ui.screen === 'title') ui.screen = 'title';
+  if (shotMode === 'end') {
+    // The staged final: two rounds already won, the cup decided tonight.
+    ui.cupRound = 2;
+    ui.cupResults = ['COM 2 – 0 WAV', 'COM 3 – 1 WAV', 'COM 3 – 2 WAV'];
+  }
   // Staged scenes aim where the move is going, so the aim line tells the same story as the lanes.
   if (match.hint) { ui.aimX = match.hint.through.x; ui.aimY = match.hint.through.y; }
 }
 
+function roundDifficulty() {
+  // The final is played at legend pace unless the whole run was set to amateur.
+  if (ui.cupRound >= 2 && ui.difficulty !== 'amateur') return 'legend';
+  return ui.difficulty;
+}
+
 function startMatch() {
-  match = createMatch({ seed: seedFromQuery(), difficulty: ui.difficulty, halfSeconds: MATCH_LENGTHS[ui.lengthIndex].halfSeconds });
+  if (ui.pendingAdvance) {
+    // From the full-time screen: a win moves the run on, anything else restarts it.
+    ui.pendingAdvance = false;
+    if (ui.lastWon && ui.cupRound < 2) ui.cupRound += 1;
+    else { ui.cupRound = 0; ui.cupResults = []; }
+  }
+  match = createMatch({
+    seed: seedFromQuery() + ui.cupRound * 7919,
+    difficulty: roundDifficulty(),
+    halfSeconds: MATCH_LENGTHS[ui.lengthIndex].halfSeconds,
+    cupRound: ui.cupRound,
+  });
+  match.ticker = { text: `${CUP_RUN[ui.cupRound].label} · Crimson Comets vs Azure Waves — the cup run continues.`, t: 5 };
   ui.screen = 'match';
   ui.paused = false;
   audio.unlock();
   audio.play({ type: 'whistle' });
 }
 
+function recordCupResult() {
+  if (ui.recordedMatch === match) return;
+  ui.recordedMatch = match;
+  ui.lastWon = match.score.home > match.score.away;
+  ui.cupResults[ui.cupRound] = `COM ${match.score.home} – ${match.score.away} WAV`;
+  ui.pendingAdvance = true;
+}
+
 function humanControl(dt) {
+  if (match.phase === 'penalty') {
+    // From the spot: aim at a corner with the mouse, strike with J or a click.
+    if (match.penalty && match.penalty.team === 'home' && !match.penalty.taken) {
+      if (input.consume('j') || input.mouse.clicked || input.mouse.rightReleased) {
+        takePenaltyKick(match, ui.aimX, ui.aimY);
+      }
+    }
+    return;
+  }
   if (match.phase !== 'play') return;
   const p = playerById(match, match.activeId);
   if (!p) return;
@@ -138,12 +182,13 @@ function frame(now) {
         stepMatch(match, step);
         acc -= step;
       }
+      updateCommentary(match, dtReal);
       for (const ev of match.events) audio.play(ev);
       match.events = [];
       const carrier = ballOwner(match);
       match.hint = carrier && carrier.id === match.activeId ? laneHint(match, carrier, ui.aimX, ui.aimY) : null;
       audio.setExcitement(match.excitement);
-      if (match.phase === 'fulltime') ui.screen = 'fulltime';
+      if (match.phase === 'fulltime') { recordCupResult(); ui.screen = 'fulltime'; }
     }
     drawMatch(ctx, match, ui);
   } else if (ui.screen === 'fulltime') {

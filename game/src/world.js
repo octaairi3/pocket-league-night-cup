@@ -3,8 +3,10 @@ import {
   PITCH, GOAL, BOX, FORMATION, HOME, AWAY, DIFFICULTY,
   PLAYER_R, BALL_R, BASE_SPEED, SPRINT_MULT, DRIBBLE_MULT,
   BALL_FRICTION, PASS_SPEED, SHOT_SPEED_MIN, SHOT_SPEED_MAX,
+  HOME_NAMES, AWAY_NAMES,
 } from './config.js';
 import { makeRng } from './random.js';
+import { foulIsPenalty, penaltySpotFor, penaltyAimPoints, cornerRoutine, freeKickWall, keeperDiveTarget } from './setpieces.js';
 
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -21,6 +23,7 @@ export function goalMouth(team) {
 function makePlayer(team, spec, i, rng) {
   return {
     id: `${team}-${i}`, team, role: spec.role, index: i,
+    name: (team === 'home' ? HOME_NAMES : AWAY_NAMES)[i],
     x: 0, y: 0, vx: 0, vy: 0, dirX: team === 'home' ? 1 : -1, dirY: 0,
     pace: spec.pace * rng.range(0.96, 1.04),
     stamina: 1, tackleCd: 0, slideT: 0, stunT: 0, kickCd: 0,
@@ -55,6 +58,10 @@ export function createMatch(opts = {}) {
     charge: 0, charging: false,
     banner: null, bannerT: 0,
     restart: null,
+    penalty: null,
+    lastKickerId: null, lastScorerId: null,
+    ticker: null,
+    cupRound: opts.cupRound ?? 0,
     confetti: [],
     excitement: 0,
     kickoffTeam: 'home',
@@ -114,6 +121,7 @@ export function kickBall(match, from, tx, ty, speed, lift = 0) {
   b.vz = lift; b.z = Math.max(b.z, lift > 0 ? 2 : 0);
   b.trail = [{ x: b.x, y: b.y, z: b.z }];
   b.owner = null; b.lastTouch = from.team;
+  match.lastKickerId = from.id;
   from.kickCd = 0.25;
   match.events.push({ type: 'kick', power: speed / SHOT_SPEED_MAX });
 }
@@ -163,9 +171,12 @@ function setBanner(match, title, sub, seconds = 2.4) {
 function onGoal(match, scoringTeam) {
   match.score[scoringTeam] += 1;
   match.stats[scoringTeam].onTarget += 1;
+  const scorer = playerById(match, match.lastKickerId);
+  match.lastScorerId = scorer && scorer.team === scoringTeam ? scorer.id : null;
+  const scorerName = scorer && scorer.team === scoringTeam ? `${scorer.name} scores! ` : '';
   match.phase = 'goal'; match.phaseT = 2.6;
   match.excitement = 1;
-  setBanner(match, 'GOAL!', `${scoringTeam === 'home' ? HOME.name : AWAY.name}  ${match.score.home} – ${match.score.away}`, 2.6);
+  setBanner(match, 'GOAL!', `${scorerName}${scoringTeam === 'home' ? HOME.name : AWAY.name}  ${match.score.home} – ${match.score.away}`, 2.6);
   match.events.push({ type: 'goal', team: scoringTeam });
   const gx = match.ball.x, gy = match.ball.y;
   for (let i = 0; i < 90; i++) {
@@ -195,6 +206,87 @@ function startRestart(match, kind, team, x, y) {
   setBanner(match, label, team === 'home' ? HOME.name : AWAY.name, 1.1);
 }
 
+export function startPenalty(match, attackingTeam) {
+  // The spot kick: taker on the spot, keeper on his line, everyone else out of the box.
+  const defending = attackingTeam === 'home' ? 'away' : 'home';
+  const spot = penaltySpotFor(defending, (t) => attackDir(match, t));
+  const dir = attackDir(match, attackingTeam);
+  const goalX = dir === 1 ? PITCH.x + PITCH.w : PITCH.x;
+  const taker = match.players.find((p) => p.team === attackingTeam && p.role === 'FW')
+    ?? match.players.find((p) => p.team === attackingTeam && p.role !== 'GK');
+  const keeper = match.players.find((p) => p.team === defending && p.role === 'GK');
+  taker.x = spot.x - dir * 26; taker.y = spot.y;
+  taker.dirX = dir; taker.dirY = 0; taker.vx = 0; taker.vy = 0;
+  keeper.x = goalX + (dir === 1 ? -6 : 6); keeper.y = goalCenterY();
+  keeper.dirX = -dir; keeper.dirY = 0; keeper.vx = 0; keeper.vy = 0;
+  for (const p of match.players) {
+    if (p.id === taker.id || p.id === keeper.id) continue;
+    const a = anchorPoint(match, p);
+    p.x = a.x; p.y = a.y; p.vx = 0; p.vy = 0;
+    // Clear the box so the kick is one against one.
+    if (foulIsPenalty(p.x, p.y, defending, (t) => attackDir(match, t))) {
+      p.x = spot.x - dir * (BOX.w - 70);
+    }
+  }
+  match.ball.x = spot.x; match.ball.y = spot.y;
+  match.ball.vx = 0; match.ball.vy = 0; match.ball.z = 0; match.ball.vz = 0;
+  match.ball.owner = null; match.ball.trail = [];
+  match.penalty = {
+    team: attackingTeam, takerId: taker.id, keeperId: keeper.id,
+    spot, goalX, t: 0, taken: false, kickAt: attackingTeam === 'home' ? 6 : 1.6,
+    aim: null,
+  };
+  match.phase = 'penalty'; match.phaseT = 99;
+  match.restart = null;
+  if (attackingTeam === 'home') match.activeId = taker.id;
+  setBanner(match, 'PENALTY!', `${attackingTeam === 'home' ? HOME.name : AWAY.name} · ${taker.name} steps up`, 1.6);
+  match.events.push({ type: 'penalty', team: attackingTeam });
+  match.events.push({ type: 'whistle', short: true });
+  match.excitement = 1;
+}
+
+export function takePenaltyKick(match, aimX, aimY) {
+  const pen = match.penalty;
+  if (!pen || pen.taken) return;
+  const taker = playerById(match, pen.takerId);
+  const keeper = playerById(match, pen.keeperId);
+  pen.taken = true;
+  pen.aim = { x: aimX, y: aimY };
+  // The keeper commits: reading the kick is likelier for the sharper keeper.
+  const readChance = keeper.team === 'away' ? match.difficulty.gk * 0.55 : 0.42;
+  const dive = keeperDiveTarget(pen.spot, pen.aim, match.rng.chance(readChance), match.rng);
+  keeper.vx = 0;
+  keeper.vy = dive.side * 420;
+  keeper.slideT = 0.4;
+  keeper.y += dive.side * 16;
+  keeper.targetX = keeper.x; keeper.targetY = dive.y;
+  match.ball.x = pen.spot.x; match.ball.y = pen.spot.y;
+  kickBall(match, taker, aimX, aimY, 860, Math.abs(aimY - goalCenterY()) > 52 ? 90 : 30);
+  match.stats[pen.team].shots += 1;
+  match.phase = 'play';
+  match.penalty = null;
+}
+
+function stepPenalty(match, dt) {
+  const pen = match.penalty;
+  if (!pen) { match.phase = 'play'; return; }
+  pen.t += dt;
+  const taker = playerById(match, pen.takerId);
+  const keeper = playerById(match, pen.keeperId);
+  // The keeper bounces on his line; the taker waits for the whistle or the player's pick.
+  keeper.y = goalCenterY() + Math.sin(match.time * 7) * 5;
+  taker.dirX = attackDir(match, pen.team); taker.dirY = 0;
+  if (pen.team === 'away' && pen.t >= pen.kickAt) {
+    const corners = penaltyAimPoints('away', (t) => attackDir(match, t));
+    const pick = corners[match.rng.int(0, corners.length - 1)];
+    const err = match.difficulty.shotErr * 46;
+    takePenaltyKick(match, pick.x, pick.y + match.rng.range(-err, err));
+  } else if (pen.team === 'home' && pen.t >= pen.kickAt) {
+    // No pick in time: the taker goes low to his strong side.
+    takePenaltyKick(match, pen.goalX, goalCenterY() + 58);
+  }
+}
+
 function takeRestart(match) {
   const r = match.restart;
   if (!r) return;
@@ -204,12 +296,20 @@ function takeRestart(match) {
   taker.x = r.x; taker.y = r.y;
   giveBall(match, taker);
   if (r.kind === 'corner') {
+    // The routine: near-post flick, far-post arrival, spot runner, edge of the box.
+    const routine = cornerRoutine(r.team, (t) => attackDir(match, t), r.y);
     const mates = teammates(match, taker).filter((p) => p.role !== 'GK');
-    mates.sort((a, b) => dist(a, { x: pitchX(attackDir(match, r.team) === 1 ? 0.92 : 0.08), y: pitchY(0.5) }) - dist(b, { x: pitchX(attackDir(match, r.team) === 1 ? 0.92 : 0.08), y: pitchY(0.5) }));
+    const runs = [routine.farPost, routine.nearPost, routine.spot, routine.edge];
+    mates.slice(0, runs.length).forEach((mate, i) => { mate.x = runs[i].x; mate.y = runs[i].y; });
     const target = mates[0];
-    target.x = pitchX(attackDir(match, r.team) === 1 ? 0.90 : 0.10);
-    target.y = pitchY(0.5) + match.rng.range(-40, 40);
     passBall(match, taker, target, false);
+  } else if (r.kind === 'freekick') {
+    // Defenders build the wall on the ball-to-goal line before the kick is taken.
+    const defending = r.team === 'home' ? 'away' : 'home';
+    const goal = { x: attackDir(match, r.team) === 1 ? PITCH.x + PITCH.w : PITCH.x, y: goalCenterY() };
+    const wall = freeKickWall(r.x, r.y, goal.x, goal.y, 3);
+    const defenders = match.players.filter((p) => p.team === defending && p.role === 'DF');
+    defenders.slice(0, wall.length).forEach((d, i) => { d.x = wall[i].x; d.y = wall[i].y; });
   } else if (r.kind === 'goalkick') {
     const gk = match.players.find((p) => p.team === r.team && p.role === 'GK');
     gk.x = r.x; gk.y = r.y;
@@ -219,6 +319,17 @@ function takeRestart(match) {
   }
   match.restart = null;
   match.phase = 'play';
+}
+
+function awardFoul(match, owner, tackler) {
+  // A foul in the box is a penalty; anywhere else, a free kick where it happened.
+  owner.stunT = 0.7;
+  match.events.push({ type: 'foul' });
+  if (foulIsPenalty(owner.x, owner.y, tackler.team, (t) => attackDir(match, t))) {
+    startPenalty(match, owner.team);
+  } else {
+    startRestart(match, 'freekick', owner.team, owner.x, owner.y);
+  }
 }
 
 export function tackle(match, p, slide) {
@@ -239,16 +350,12 @@ export function tackle(match, p, slide) {
       match.events.push({ type: 'tackle' });
       match.excitement = Math.min(1, match.excitement + 0.12);
     } else if (slide && match.rng.chance(0.45)) {
-      owner.stunT = 0.7;
-      startRestart(match, 'freekick', owner.team, owner.x, owner.y);
-      match.events.push({ type: 'foul' });
+      awardFoul(match, owner, p);
     } else {
       owner.stunT = Math.max(owner.stunT, 0.18);
     }
   } else if (slide && d <= reach + 16 && match.rng.chance(0.3)) {
-    owner.stunT = 0.7;
-    startRestart(match, 'freekick', owner.team, owner.x, owner.y);
-    match.events.push({ type: 'foul' });
+    awardFoul(match, owner, p);
   }
 }
 
@@ -415,6 +522,13 @@ export function stepMatch(match, dt) {
     c.x += c.vx * dt; c.y += c.vy * dt; c.rot += dt * 6;
   }
   match.confetti = match.confetti.filter((c) => c.t < c.life);
+
+  if (match.phase === 'penalty') {
+    stepPenalty(match, dt);
+    for (const p of match.players) movePlayer(match, p, dt);
+    separatePlayers(match);
+    return;
+  }
 
   if (match.phase === 'kickoff' || match.phase === 'goal' || match.phase === 'halftime' || match.phase === 'restart') {
     match.phaseT -= dt;
