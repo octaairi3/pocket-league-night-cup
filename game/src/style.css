@@ -1,0 +1,5 @@
+html, body { margin: 0; padding: 0; background: #0a0f1e; }
+body { display: flex; align-items: center; justify-content: center; min-height: 100vh; font-family: "Segoe UI", system-ui, sans-serif; }
+#stage { position: relative; }
+#game { display: block; width: min(1280px, 100vw); height: auto; background: #0d1526; box-shadow: 0 18px 60px rgba(0,0,0,.55); }
+#fallback { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
