@@ -210,7 +210,7 @@ function takeRestart(match) {
     passBall(match, taker, target, false);
   } else if (r.kind === 'goalkick') {
     const gk = match.players.find((p) => p.team === r.team && p.role === 'GK');
-    taker.x = gk.x; taker.y = gk.y;
+    gk.x = r.x; gk.y = r.y;
     giveBall(match, gk);
     const wide = teammates(match, gk).filter((p) => p.role === 'MF');
     passBall(match, gk, wide[match.rng.int(0, wide.length - 1)], false);

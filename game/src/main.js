@@ -124,7 +124,10 @@ function frame(now) {
     handleButtons();
     if (input.consume('enter') || input.consume(' ')) startMatch();
   } else if (ui.screen === 'match') {
-    if (!ui.paused) {
+    if (shotMode) {
+      // Staged screenshot scenes hold their pose; only the crowd keeps moving.
+      match.time += dtReal;
+    } else if (!ui.paused) {
       acc += dtReal;
       const step = 1 / 60;
       while (acc >= step) {
