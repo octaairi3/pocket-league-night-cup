@@ -5,6 +5,25 @@ import {
   drawTeamCrest, drawMomentumBar, drawCommentaryTicker, drawPenaltyTargets,
   drawCupBracket, drawStatsStrip, drawPlayerNameTag, drawCelebrationArms,
 } from './render-hud.js';
+import { pressTrigger } from './tactics.js';
+
+// Who is pressing right now: the nearest outfield defenders to the carrier,
+// as many as the tactics layer sends (one, or a pair when the trigger fires).
+// The ring and tag below make the press readable even in a single still frame.
+function presserIds(match) {
+  if (match.phase !== 'play') return new Set();
+  const owner = ballOwner(match);
+  if (!owner) return new Set();
+  const defending = owner.team === 'home' ? 'away' : 'home';
+  const count = pressTrigger(match, defending);
+  const near = match.players
+    .filter((p) => p.team === defending && p.role !== 'GK')
+    .map((p) => ({ id: p.id, d: Math.hypot(p.x - owner.x, p.y - owner.y) }))
+    .filter((p) => p.d < 200)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, count);
+  return new Set(near.map((p) => p.id));
+}
 
 const CROWD_COLORS = ['#ffd166', '#ef476f', '#4cc9f0', '#f8f9fa', '#06d6a0', '#f78c6b', '#b8b8ff'];
 
@@ -211,6 +230,32 @@ function drawPlayer(ctx, match, p) {
   ctx.beginPath(); ctx.ellipse(p.x, p.y + PLAYER_R + 2, PLAYER_R + 2, 4.5, 0, 0, 6.29); ctx.fill();
 
   const isActive = p.id === match.activeId && match.phase === 'play';
+
+  // Stamina pip under every outfield player: the legs left in the tank,
+  // readable at a glance (the active player keeps his fuller arc instead).
+  if (!isActive && p.role !== 'GK' && match.phase === 'play') {
+    const pw = 28, px = p.x - pw / 2, py = p.y + PLAYER_R + 6;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    roundRect(ctx, px, py, pw, 4.5, 2); ctx.fill();
+    ctx.fillStyle = p.stamina > 0.55 ? '#7CFC98' : p.stamina > 0.3 ? '#ffd166' : '#ff6b6b';
+    roundRect(ctx, px + 0.75, py + 0.75, (pw - 1.5) * clamp(p.stamina, 0, 1), 3, 1.5); ctx.fill();
+  }
+
+  // Pressing cue: an orange ring and tag on the defenders hunting the carrier.
+  const pressing = presserIds(match).has(p.id);
+  if (pressing) {
+    ctx.strokeStyle = 'rgba(255,140,40,0.95)';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.arc(p.x, p.y, PLAYER_R + 8, 0, 6.29); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(90,32,0,0.88)';
+    roundRect(ctx, p.x - 22, p.y - PLAYER_R - 22, 44, 13, 5); ctx.fill();
+    ctx.fillStyle = '#ffb066';
+    ctx.font = 'bold 8.5px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('PRESS', p.x, p.y - PLAYER_R - 15.5);
+  }
   if (isActive) {
     ctx.strokeStyle = '#ffe066';
     ctx.lineWidth = 2.5;
@@ -348,7 +393,7 @@ function drawBall(ctx, match) {
       const t = b.trail[i];
       const f = (i + 1) / b.trail.length;
       const tl = clamp(t.z / 60, 0, 1);
-      ctx.fillStyle = `rgba(255,255,255,${0.05 + f * 0.16})`;
+      ctx.fillStyle = `rgba(255,255,255,${0.10 + f * 0.26})`;
       ctx.beginPath();
       ctx.arc(t.x, t.y - t.z * 0.35, BALL_R * (0.45 + f * 0.5) * (1 + tl * 0.4), 0, 6.29);
       ctx.fill();
@@ -356,7 +401,8 @@ function drawBall(ctx, match) {
   }
   const lift = clamp(b.z / 60, 0, 1);
   ctx.fillStyle = `rgba(0,0,0,${0.32 - lift * 0.14})`;
-  ctx.beginPath(); ctx.ellipse(b.x + lift * 8, b.y + 5 + lift * 4, BALL_R + 1, 3.2, 0, 0, 6.29); ctx.fill();
+  // The shadow stretches and drifts as the ball rises, so height reads in a still.
+  ctx.beginPath(); ctx.ellipse(b.x + lift * 10, b.y + 5 + lift * 5, (BALL_R + 1) * (1 + lift * 0.4), 3.2 + lift * 1.2, 0, 0, 6.29); ctx.fill();
   const r = BALL_R * (1 + lift * 0.55);
   const by = b.y - b.z * 0.35;
   ctx.fillStyle = '#ffffff';

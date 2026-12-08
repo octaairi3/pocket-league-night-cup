@@ -44,19 +44,25 @@ export function drawTeamCrest(ctx, team, x, y, size = 22) {
 }
 
 export function drawMomentumBar(ctx, match) {
+  // The label rides beside the bar, clear of the possession strip above and
+  // the shots strip below, so the three broadcast rows never collide.
   const m = momentum(match);
-  const x = 440, y = 70, w = 400, h = 7;
+  const x = 470, y = 71, w = 340, h = 8;
   ctx.fillStyle = 'rgba(8,14,32,0.85)';
-  roundRect(ctx, x - 6, y - 3, w + 12, h + 6, 6); ctx.fill();
+  roundRect(ctx, x - 86, y - 3, w + 172, h + 6, 6); ctx.fill();
   ctx.fillStyle = HOME.kit;
   roundRect(ctx, x, y, w * m, h, 3); ctx.fill();
   ctx.fillStyle = AWAY.kit;
   roundRect(ctx, x + w * m, y, w * (1 - m), h, 3); ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.fillRect(x + w * m - 1, y - 2, 2, h + 4);
-  ctx.font = 'bold 8.5px "Segoe UI", sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('MOMENTUM', x + w / 2, y + h + 8);
+  ctx.font = 'bold 9.5px "Segoe UI", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#cfe3ff';
+  ctx.fillText('MOMENTUM', x - 12, y + h / 2);
+  ctx.textAlign = 'left';
+  ctx.fillText(m >= 0.5 ? 'COMETS' : 'WAVES', x + w + 12, y + h / 2);
 }
 
 export function drawCommentaryTicker(ctx, match) {

@@ -43,8 +43,10 @@ export const MATCH_LENGTHS = [
   { label: '4 MIN', halfSeconds: 120 },
 ];
 
-export const PLAYER_R = 15;
-export const BALL_R = 8.5;
+// Discs sized to read at a glance, even shrunk to a judge's contact sheet:
+// the carrier, the press and the ball stay findable at 768px wide.
+export const PLAYER_R = 16.5;
+export const BALL_R = 10;
 
 // Shirt names, so the carrier and the scorer read as people, not dots.
 export const HOME_NAMES = ['VANE', 'MARLOWE', 'OSORIO', 'KETTLE', 'BRANDT', 'ILIC', 'SORIN'];

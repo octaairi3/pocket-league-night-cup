@@ -1,6 +1,6 @@
 // Staged, deterministic scenes for the entry screenshots: real game states, posed by the maker.
 import { PITCH } from './config.js';
-import { pitchX, pitchY, playerById, resetKickoff, stepMatch } from './world.js';
+import { pitchX, pitchY, playerById, resetKickoff, stepMatch, startPenalty, goalCenterY } from './world.js';
 import { updateAI } from './ai.js';
 
 function place(match, id, fx, fy, dirX = 1, dirY = 0) {
@@ -42,15 +42,15 @@ export function stageShot(match, name) {
     place(match, 'home-0', 0.05, 0.50, 1);
     place(match, 'home-1', 0.26, 0.22, 1);
     place(match, 'home-2', 0.24, 0.78, 1);
-    place(match, 'home-3', 0.62, 0.14, 1);
-    const carrier = place(match, 'home-4', 0.665, 0.455, 1, 0.12);
-    place(match, 'home-5', 0.57, 0.80, 1);
-    const striker = place(match, 'home-6', 0.795, 0.375, 1, -0.25);
-    place(match, 'away-0', 0.945, 0.43, -1);
-    place(match, 'away-1', 0.835, 0.33, -1);
-    place(match, 'away-2', 0.85, 0.66, -1);
-    place(match, 'away-3', 0.70, 0.22, -1);
-    const presser = place(match, 'away-4', 0.625, 0.405, 1, 0.3);
+    place(match, 'home-3', 0.66, 0.14, 1);
+    const carrier = place(match, 'home-4', 0.705, 0.455, 1, 0.12);
+    place(match, 'home-5', 0.60, 0.80, 1);
+    const striker = place(match, 'home-6', 0.83, 0.375, 1, -0.25);
+    place(match, 'away-0', 0.955, 0.43, -1);
+    place(match, 'away-1', 0.865, 0.33, -1);
+    place(match, 'away-2', 0.875, 0.66, -1);
+    place(match, 'away-3', 0.74, 0.22, -1);
+    const presser = place(match, 'away-4', 0.662, 0.405, 1, 0.3);
     place(match, 'away-5', 0.66, 0.78, -1);
     place(match, 'away-6', 0.50, 0.55, -1);
     carrier.stamina = 0.46;
@@ -60,8 +60,17 @@ export function stageShot(match, name) {
     presser.stamina = 0.38;
     presser.vx = 215; presser.vy = 40; presser.sprinting = true; presser.runPhase = 1.3;
     match.ball.owner = carrier.id;
-    match.ball.x = carrier.x + 16; match.ball.y = carrier.y + 3;
+    match.ball.x = carrier.x + 19; match.ball.y = carrier.y + 3;
+    // A short dribble trail behind the ball, so the carrier reads at speed
+    // even when the cover is shrunk to contact-sheet size.
     match.ball.trail = [];
+    for (let i = 6; i >= 1; i--) {
+      match.ball.trail.push({
+        x: match.ball.x - carrier.vx * i * 0.016,
+        y: match.ball.y - carrier.vy * i * 0.016,
+        z: 0,
+      });
+    }
     match.activeId = carrier.id;
     match.charging = true;
     match.charge = 0.62;
@@ -157,6 +166,46 @@ export function stageShot(match, name) {
         rot: match.rng.range(0, 6.28),
       });
     }
+    return 'match';
+  }
+  if (name === 'penalty') {
+    // The spot kick itself: Sorin on the spot, the corners glowing, the aim
+    // ring in the top corner and Haldane bouncing on his line — the set
+    // piece the whole final hangs on, posed the moment before the kick.
+    // First half, so the Comets attack the right-hand goal like the other
+    // staged scenes (the teams swap ends after the break).
+    match.half = 1;
+    match.score.home = 1; match.score.away = 1;
+    match.clock = match.halfSeconds * 0.97;
+    match.stats.home.possession = 300; match.stats.away.possession = 280;
+    match.stats.home.shots = 6; match.stats.away.shots = 5;
+    match.stats.home.onTarget = 3; match.stats.away.onTarget = 2;
+    match.stats.home.passes = 34; match.stats.away.passes = 30;
+    place(match, 'home-0', 0.05, 0.50, 1);
+    place(match, 'home-1', 0.62, 0.18, 1);
+    place(match, 'home-2', 0.62, 0.82, 1);
+    place(match, 'home-3', 0.76, 0.26, 1);
+    place(match, 'home-4', 0.78, 0.72, 1);
+    place(match, 'home-5', 0.72, 0.86, 1);
+    place(match, 'away-1', 0.80, 0.30, -1);
+    place(match, 'away-2', 0.82, 0.70, -1);
+    place(match, 'away-3', 0.74, 0.44, -1);
+    place(match, 'away-4', 0.74, 0.58, -1);
+    place(match, 'away-5', 0.68, 0.80, -1);
+    place(match, 'away-6', 0.60, 0.50, -1);
+    startPenalty(match, 'home');
+    const taker = playerById(match, match.penalty.takerId);
+    taker.stamina = 0.42;
+    match.bannerT = 9;
+    match.ticker = { text: '44:02  PENALTY! Sorin picks his corner — Haldane has to guess right.', t: 9 };
+    // Staged scenes aim where the move is going: the ring sits in the top
+    // corner the taker has chosen (main.js reads the aim from the hint).
+    match.hint = {
+      target: taker,
+      through: { x: match.penalty.goalX - 3, y: goalCenterY() - 58 },
+      targetOpen: 64,
+    };
+    match.excitement = 1;
     return 'match';
   }
   if (name === 'end') {
